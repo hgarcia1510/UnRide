@@ -1,0 +1,11 @@
+# Copia este archivo como key.properties (en esta misma carpeta) y completa los datos.
+# key.properties y el .jks NUNCA se suben a git. Guarda una copia de ambos en un lugar seguro:
+# si pierdes la llave no podrás publicar actualizaciones de la app.
+#
+# Crear la llave (una sola vez), desde app/android:
+#   keytool -genkey -v -keystore uniraite-release.jks -keyalg RSA -keysize 2048 -validity 10000 -alias uniraite
+#
+storeFile=../uniraite-release.jks
+storePassword=CAMBIA_ESTO
+keyAlias=uniraite
+keyPassword=CAMBIA_ESTO

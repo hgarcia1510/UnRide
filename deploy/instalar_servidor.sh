@@ -106,3 +106,7 @@ echo
 echo "Listo:"
 echo "  API:        $URL/api/salud"
 echo "  Descargas:  $URL/  (sube el APK a /var/www/uniraite/uniraite.apk)"
+echo
+echo "IMPORTANTE: edita $APP_DIR/backend/.env y completa SMTP_HOST, SMTP_USER, SMTP_PASSWORD"
+echo "y SMTP_FROM; luego: systemctl restart uniraite-api. Sin correo no se pueden crear cuentas"
+echo "ni recuperar contraseñas."

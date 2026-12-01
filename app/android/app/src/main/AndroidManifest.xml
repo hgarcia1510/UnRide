@@ -4,6 +4,10 @@
     <uses-permission android:name="android.permission.VIBRATE"/>
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
+    <!-- El chofer sigue compartiendo su ubicación con la pantalla apagada o en otra app
+         (servicio en primer plano con notificación visible mientras el viaje está en curso). -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION"/>
     <application
         android:label="UniRaite"
         android:usesCleartextTraffic="true"

@@ -2,3 +2,10 @@ node_modules/
 .env
 app/build/
 app/.dart_tool/
+
+# Archivos de bloqueo de Word/Office
+~$*
+
+# Archivos publicados por el servidor (APK, app web) y respaldos de la base
+publico/
+respaldos/

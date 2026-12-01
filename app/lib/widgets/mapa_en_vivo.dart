@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:latlong2/latlong.dart';
@@ -58,9 +59,38 @@ class _MapaEnVivoState extends State<MapaEnVivo> {
       return _avisar('Sin permiso de ubicación');
     }
     _avisar('Compartiendo tu ubicación');
-    _gps = Geolocator.getPositionStream(
-      locationSettings: const LocationSettings(accuracy: LocationAccuracy.high, distanceFilter: 10),
-    ).listen(_nuevaPosicion, onError: (_) => _avisar('No se pudo leer el GPS'));
+    _gps = Geolocator.getPositionStream(locationSettings: _ajustesGps())
+        .listen(_nuevaPosicion, onError: (_) => _avisar('No se pudo leer el GPS'));
+  }
+
+  /// Android: servicio en primer plano (notificación fija) para seguir enviando la ubicación
+  /// con la pantalla apagada. iPhone: actualizaciones en segundo plano con el indicador azul.
+  LocationSettings _ajustesGps() {
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+      return AndroidSettings(
+        accuracy: LocationAccuracy.high,
+        distanceFilter: 10,
+        foregroundNotificationConfig: const ForegroundNotificationConfig(
+          notificationTitle: 'Viaje en curso',
+          notificationText: 'UniRaite comparte tu ubicación con tus pasajeros.',
+          notificationChannelName: 'Ubicación del viaje',
+          notificationIcon: AndroidResource(name: 'ic_notificacion', defType: 'drawable'),
+          setOngoing: true,
+          enableWakeLock: true,
+        ),
+      );
+    }
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS) {
+      return AppleSettings(
+        accuracy: LocationAccuracy.high,
+        distanceFilter: 10,
+        activityType: ActivityType.automotiveNavigation,
+        pauseLocationUpdatesAutomatically: false,
+        allowBackgroundLocationUpdates: true,
+        showBackgroundLocationIndicator: true,
+      );
+    }
+    return const LocationSettings(accuracy: LocationAccuracy.high, distanceFilter: 10);
   }
 
   void _nuevaPosicion(Position p) {
@@ -106,11 +136,11 @@ class _MapaEnVivoState extends State<MapaEnVivo> {
 
   @override
   Widget build(BuildContext context) => MapaRuta(
-        origen: widget.viaje.origen,
-        destino: widget.viaje.destino,
-        alto: 300,
-        chofer: _chofer,
-        rumbo: _rumbo,
-        aviso: _aviso,
-      );
+    origen: widget.viaje.origen,
+    destino: widget.viaje.destino,
+    alto: 300,
+    chofer: _chofer,
+    rumbo: _rumbo,
+    aviso: _aviso,
+  );
 }

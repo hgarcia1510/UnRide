@@ -46,13 +46,20 @@ class AuthState extends ChangeNotifier {
     await _guardar(res['token'] as String, Usuario.fromJson(res['usuario']));
   }
 
-  Future<void> registro({
+  /// Crea la cuenta. `verificar` indica que hay que capturar el código enviado por correo;
+  /// si el servidor no verifica correos, abre la sesión o regresa en `pendiente` el aviso
+  /// de que falta la validación del administrador.
+  Future<({bool verificar, String? pendiente})> registro({
     required String nombre,
     required String correo,
     required String password,
     String? telefono,
   }) async {
-    await api.registro(nombre: nombre, correo: correo, password: password, telefono: telefono);
+    final res = await api.registro(nombre: nombre, correo: correo, password: password, telefono: telefono);
+    if (res['verificacion_requerida'] == true) return (verificar: true, pendiente: null);
+    if (res['pendiente'] == true) return (verificar: false, pendiente: res['mensaje'] as String);
+    await _guardar(res['token'] as String, Usuario.fromJson(res['usuario']));
+    return (verificar: false, pendiente: null);
   }
 
   /// Confirma el correo y abre la sesión cuando la cuenta puede entrar.

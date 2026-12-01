@@ -5,13 +5,28 @@ const { createHmac, randomInt, timingSafeEqual } = require('node:crypto');
 const { pool, withTransaction } = require('../db');
 const { HttpError, asyncHandler } = require('../errors');
 const { requireFields, esCorreoInstitucional, CORREO_RE } = require('../validators');
-const { enviarCodigoVerificacion, validarConfiguracionCorreo } = require('../services/correo');
+const { enviarCodigo, enviarCodigoVerificacion, validarConfiguracionCorreo, verificacionActiva } = require('../services/correo');
+const { limitar } = require('../middleware/limite');
 
 const firmar = (id) => jwt.sign({ id }, process.env.JWT_SECRET, { expiresIn: '30d' });
 const MAX_INTENTOS_CODIGO = 5;
 const MAX_ENVIOS_HORA = 5;
-const hashCodigo = (id, codigo) =>
-  createHmac('sha256', process.env.JWT_SECRET).update(`${id}:${codigo}`).digest('hex');
+const hashCodigo = (id, codigo, tipo = 'verificacion') =>
+  createHmac('sha256', process.env.JWT_SECRET)
+    .update(tipo === 'verificacion' ? `${id}:${codigo}` : `${tipo}:${id}:${codigo}`)
+    .digest('hex');
+const codigoIgual = (a, b) => {
+  const x = Buffer.from(a, 'hex');
+  const y = Buffer.from(b, 'hex');
+  return x.length === y.length && timingSafeEqual(x, y);
+};
+
+const MIN = 60 * 1000;
+const correoDe = (req) => String(req.body?.correo || '').trim().toLowerCase();
+const limiteLoginCorreo = limitar({ nombre: 'login-correo', max: 10, ventanaMs: 15 * MIN, clave: correoDe });
+const limiteLoginIp = limitar({ nombre: 'login-ip', max: 50, ventanaMs: 15 * MIN });
+const limiteRegistro = limitar({ nombre: 'registro', max: 10, ventanaMs: 60 * MIN });
+const limiteCodigos = limitar({ nombre: 'codigos', max: 30, ventanaMs: 15 * MIN });
 
 async function perfil(id) {
   const [rows] = await pool.query(
@@ -74,12 +89,17 @@ async function nuevoCodigo(idUsuario, correo, { nuevo = false } = {}) {
   try {
     await enviarCodigoVerificacion(correo, codigo);
   } catch (error) {
-    await pool.query('DELETE FROM Verificaciones_Email WHERE id_usuario = ?', [idUsuario]);
+    if (nuevo) {
+      // Si el primer correo no salió, se deshace el registro para que pueda intentarlo de nuevo.
+      await pool.query('DELETE FROM Usuarios WHERE id_usuario = ? AND email_verificado = FALSE', [idUsuario]);
+    } else {
+      await pool.query('DELETE FROM Verificaciones_Email WHERE id_usuario = ?', [idUsuario]);
+    }
     throw error;
   }
 }
 
-router.post('/registro', asyncHandler(async (req, res) => {
+router.post('/registro', limiteRegistro, asyncHandler(async (req, res) => {
   requireFields(req.body, ['nombre_completo', 'correo', 'password']);
   const nombre = String(req.body.nombre_completo).trim();
   const correo = String(req.body.correo).trim().toLowerCase();
@@ -88,16 +108,17 @@ router.post('/registro', asyncHandler(async (req, res) => {
   if (!CORREO_RE.test(correo)) throw new HttpError(400, 'Correo inválido');
   if (String(password).length < 8) throw new HttpError(400, 'La contraseña debe tener al menos 8 caracteres');
   if (nombre.length > 100) throw new HttpError(400, 'Nombre demasiado largo');
-  validarConfiguracionCorreo();
+  const verificar = verificacionActiva();
+  if (verificar) validarConfiguracionCorreo();
 
   const institucional = esCorreoInstitucional(correo);
   const hash = await bcrypt.hash(String(password), 10);
   let insertId;
   try {
     const [r] = await pool.query(
-      `INSERT INTO Usuarios (nombre_completo, correo_institucional, password_hash, telefono, estado_cuenta)
-       VALUES (?, ?, ?, ?, ?)`,
-      [nombre, correo, hash, telefono || null, institucional ? 'Activo' : 'Pendiente']
+      `INSERT INTO Usuarios (nombre_completo, correo_institucional, password_hash, telefono, estado_cuenta, email_verificado)
+       VALUES (?, ?, ?, ?, ?, ?)`,
+      [nombre, correo, hash, telefono || null, institucional ? 'Activo' : 'Pendiente', !verificar]
     );
     insertId = r.insertId;
   } catch (err) {
@@ -107,11 +128,22 @@ router.post('/registro', asyncHandler(async (req, res) => {
     throw err;
   }
 
+  if (!verificar) {
+    // Sin correo configurado no hay código que mandar: se responde igual que /verificar-correo.
+    if (!institucional) {
+      return res.status(202).json({
+        pendiente: true,
+        mensaje: 'Cuenta creada. Un administrador debe validar tu cuenta antes de que puedas entrar.',
+      });
+    }
+    return res.status(201).json({ token: firmar(insertId), usuario: await perfil(insertId) });
+  }
+
   await nuevoCodigo(insertId, correo, { nuevo: true });
   res.status(202).json({ verificacion_requerida: true, correo, mensaje: 'Revisa tu correo para confirmar la cuenta.' });
 }));
 
-router.post('/reenviar-verificacion', asyncHandler(async (req, res) => {
+router.post('/reenviar-verificacion', limiteCodigos, asyncHandler(async (req, res) => {
   requireFields(req.body, ['correo']);
   const correo = String(req.body.correo).trim().toLowerCase();
   if (!CORREO_RE.test(correo)) throw new HttpError(400, 'Correo inválido');
@@ -125,7 +157,7 @@ router.post('/reenviar-verificacion', asyncHandler(async (req, res) => {
   res.status(202).json({ mensaje: 'Si la cuenta requiere verificación, enviamos un código.' });
 }));
 
-router.post('/verificar-correo', asyncHandler(async (req, res) => {
+router.post('/verificar-correo', limiteCodigos, asyncHandler(async (req, res) => {
   requireFields(req.body, ['correo', 'codigo']);
   const correo = String(req.body.correo).trim().toLowerCase();
   const codigo = String(req.body.codigo).trim();
@@ -152,10 +184,7 @@ router.post('/verificar-correo', asyncHandler(async (req, res) => {
     }
     if (Number(verificacion.intentos) >= MAX_INTENTOS_CODIGO) return { estado: 'limite' };
 
-    const recibido = Buffer.from(hashCodigo(user.id_usuario, codigo), 'hex');
-    const guardado = Buffer.from(verificacion.codigo_hash, 'hex');
-    const coincide = recibido.length === guardado.length && timingSafeEqual(recibido, guardado);
-    if (!coincide) {
+    if (!codigoIgual(hashCodigo(user.id_usuario, codigo), verificacion.codigo_hash)) {
       await conn.query('UPDATE Verificaciones_Email SET intentos = intentos + 1 WHERE id_usuario = ?', [user.id_usuario]);
       return { estado: 'incorrecto', restantes: MAX_INTENTOS_CODIGO - Number(verificacion.intentos) - 1 };
     }
@@ -187,7 +216,7 @@ router.post('/verificar-correo', asyncHandler(async (req, res) => {
   res.status(201).json({ token: firmar(resultado.id), usuario: await perfil(resultado.id) });
 }));
 
-router.post('/login', asyncHandler(async (req, res) => {
+router.post('/login', limiteLoginIp, limiteLoginCorreo, asyncHandler(async (req, res) => {
   requireFields(req.body, ['correo', 'password']);
   const correo = String(req.body.correo).trim().toLowerCase();
   const [rows] = await pool.query('SELECT * FROM Usuarios WHERE correo_institucional = ?', [correo]);
@@ -203,4 +232,83 @@ router.post('/login', asyncHandler(async (req, res) => {
   res.json({ token: firmar(user.id_usuario), usuario: await perfil(user.id_usuario) });
 }));
 
+// ---------------- Recuperación de contraseña ----------------
+// 1) POST /recuperar-password { correo }  → envía un código de 6 dígitos (vence en 15 min).
+// 2) POST /restablecer-password { correo, codigo, password } → cambia la contraseña.
+// La respuesta de (1) es igual exista o no la cuenta, para no revelar qué correos están registrados.
+router.post('/recuperar-password', limiteCodigos, asyncHandler(async (req, res) => {
+  requireFields(req.body, ['correo']);
+  const correo = String(req.body.correo).trim().toLowerCase();
+  if (!CORREO_RE.test(correo)) throw new HttpError(400, 'Correo inválido');
+  validarConfiguracionCorreo();
+
+  const [[user]] = await pool.query(
+    `SELECT id_usuario FROM Usuarios WHERE correo_institucional = ? AND estado_cuenta <> 'Suspendido'`,
+    [correo]
+  );
+  if (user) {
+    const [[previo]] = await pool.query(
+      'SELECT TIMESTAMPDIFF(SECOND, enviado_en, NOW()) AS segundos FROM Recuperaciones_Password WHERE id_usuario = ?',
+      [user.id_usuario]
+    );
+    if (previo && Number(previo.segundos) < 60) {
+      throw new HttpError(429, `Espera ${60 - Number(previo.segundos)} s antes de pedir otro código.`);
+    }
+    const codigo = String(randomInt(0, 1_000_000)).padStart(6, '0');
+    await pool.query(
+      `INSERT INTO Recuperaciones_Password (id_usuario, codigo_hash, expira, enviado_en, intentos)
+       VALUES (?, ?, DATE_ADD(NOW(), INTERVAL 15 MINUTE), NOW(), 0)
+       ON DUPLICATE KEY UPDATE codigo_hash = VALUES(codigo_hash), expira = VALUES(expira),
+                               enviado_en = NOW(), intentos = 0`,
+      [user.id_usuario, hashCodigo(user.id_usuario, codigo, 'recuperacion')]
+    );
+    try {
+      await enviarCodigo(correo, codigo, 'recuperacion');
+    } catch (error) {
+      await pool.query('DELETE FROM Recuperaciones_Password WHERE id_usuario = ?', [user.id_usuario]);
+      throw error;
+    }
+  }
+  res.status(202).json({ mensaje: 'Si el correo está registrado, te enviamos un código para restablecer tu contraseña.' });
+}));
+
+router.post('/restablecer-password', limiteCodigos, asyncHandler(async (req, res) => {
+  requireFields(req.body, ['correo', 'codigo', 'password']);
+  const correo = String(req.body.correo).trim().toLowerCase();
+  const codigo = String(req.body.codigo).trim();
+  const password = String(req.body.password);
+  if (!/^\d{6}$/.test(codigo)) throw new HttpError(400, 'El código debe tener 6 dígitos');
+  if (password.length < 8) throw new HttpError(400, 'La contraseña debe tener al menos 8 caracteres');
+  const hash = await bcrypt.hash(password, 10);
+
+  const r = await withTransaction(async (conn) => {
+    const [[user]] = await conn.query(
+      'SELECT id_usuario FROM Usuarios WHERE correo_institucional = ? FOR UPDATE', [correo]);
+    if (!user) return { estado: 'invalido' };
+    const [[rec]] = await conn.query(
+      `SELECT codigo_hash, intentos, (expira <= NOW()) AS vencido
+         FROM Recuperaciones_Password WHERE id_usuario = ? FOR UPDATE`,
+      [user.id_usuario]
+    );
+    if (!rec || rec.vencido) return { estado: 'invalido' };
+    if (Number(rec.intentos) >= MAX_INTENTOS_CODIGO) return { estado: 'limite' };
+    if (!codigoIgual(hashCodigo(user.id_usuario, codigo, 'recuperacion'), rec.codigo_hash)) {
+      await conn.query('UPDATE Recuperaciones_Password SET intentos = intentos + 1 WHERE id_usuario = ?', [user.id_usuario]);
+      return { estado: 'incorrecto', restantes: MAX_INTENTOS_CODIGO - Number(rec.intentos) - 1 };
+    }
+    // Recibir el código prueba que la persona controla el correo: también queda verificado.
+    await conn.query('UPDATE Usuarios SET password_hash = ?, email_verificado = TRUE WHERE id_usuario = ?',
+      [hash, user.id_usuario]);
+    await conn.query('DELETE FROM Recuperaciones_Password WHERE id_usuario = ?', [user.id_usuario]);
+    await conn.query('DELETE FROM Verificaciones_Email WHERE id_usuario = ?', [user.id_usuario]);
+    return { estado: 'ok' };
+  });
+
+  if (r.estado === 'incorrecto') throw new HttpError(400, `Código incorrecto. Te quedan ${r.restantes} intentos.`);
+  if (r.estado === 'limite') throw new HttpError(429, 'Alcanzaste el límite de intentos. Pide un código nuevo.');
+  if (r.estado === 'invalido') throw new HttpError(400, 'El código no es válido o ya venció. Pide otro código.');
+  res.json({ mensaje: 'Contraseña actualizada. Ya puedes iniciar sesión.' });
+}));
+
 module.exports = { router, perfil };
+

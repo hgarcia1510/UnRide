@@ -301,3 +301,52 @@ class Notificacion {
         fecha: _fecha(j['fecha']),
       );
 }
+
+/// Perfil que cualquier usuario puede ver de otro (sin correo ni teléfono).
+class PerfilPublico {
+  PerfilPublico({
+    required this.id,
+    required this.nombre,
+    this.fotoUrl,
+    required this.calificacion,
+    required this.totalResenas,
+    required this.fechaRegistro,
+    this.resenas = const [],
+  });
+
+  final int id;
+  final String nombre;
+  final String? fotoUrl;
+  final double calificacion;
+  final int totalResenas;
+  final DateTime fechaRegistro;
+  final List<ResenaPublica> resenas;
+
+  factory PerfilPublico.fromJson(Map<String, dynamic> j) => PerfilPublico(
+        id: _int(j['id_usuario']),
+        nombre: j['nombre_completo'] ?? '',
+        fotoUrl: j['foto_url'],
+        calificacion: _double(j['calificacion_promedio']),
+        totalResenas: _int(j['total_resenas']),
+        fechaRegistro: _fecha(j['fecha_registro']),
+        resenas: ((j['resenas'] as List?) ?? [])
+            .map((e) => ResenaPublica.fromJson(e as Map<String, dynamic>))
+            .toList(),
+      );
+}
+
+class ResenaPublica {
+  ResenaPublica({required this.calificacion, this.comentario, required this.fecha, required this.autor});
+
+  final int calificacion;
+  final String? comentario;
+  final DateTime fecha;
+  final String autor;
+
+  factory ResenaPublica.fromJson(Map<String, dynamic> j) => ResenaPublica(
+        calificacion: _int(j['calificacion']),
+        comentario: j['comentario'],
+        fecha: _fecha(j['fecha']),
+        autor: j['autor'] ?? '',
+      );
+}

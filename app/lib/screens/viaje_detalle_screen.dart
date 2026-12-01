@@ -9,6 +9,7 @@ import '../theme.dart';
 import '../widgets/comunes.dart';
 import '../widgets/mapa_en_vivo.dart';
 import 'calificar_sheet.dart';
+import 'perfil_publico_screen.dart';
 
 class ViajeDetalleScreen extends StatefulWidget {
   const ViajeDetalleScreen({super.key, required this.idViaje});
@@ -133,15 +134,27 @@ class _ViajeDetalleScreenState extends State<ViajeDetalleScreen> {
         padding: const EdgeInsets.all(16),
         child: Column(children: [
           Row(children: [
-            Avatar(v.choferNombre ?? '?', radio: 26, fotoUrl: v.choferFoto),
-            const SizedBox(width: 14),
             Expanded(
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(v.esMio ? 'Tú conduces' : (v.choferNombre ?? 'Chofer'), style: tema.textTheme.titleMedium),
-                const SizedBox(height: 2),
-                if (v.choferCalificacion != null)
-                  Calificacion(v.choferCalificacion!, totalResenas: v.choferTotalResenas),
-              ]),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(12),
+                onTap: v.esMio ? null : () => PerfilPublicoScreen.abrir(context, v.idChofer, nombre: v.choferNombre),
+                child: Row(children: [
+                  Avatar(v.choferNombre ?? '?', radio: 26, fotoUrl: v.choferFoto),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text(v.esMio ? 'Tú conduces' : (v.choferNombre ?? 'Chofer'), style: tema.textTheme.titleMedium),
+                      const SizedBox(height: 2),
+                      if (v.choferCalificacion != null)
+                        Calificacion(v.choferCalificacion!, totalResenas: v.choferTotalResenas),
+                      if (!v.esMio)
+                        Text('Ver reseñas',
+                            style: tema.textTheme.bodySmall
+                                ?.copyWith(color: esquema.onSurfaceVariant, decoration: TextDecoration.underline)),
+                    ]),
+                  ),
+                ]),
+              ),
             ),
             if (v.choferTelefono != null)
               IconButton.filled(
@@ -202,46 +215,50 @@ class _ViajeDetalleScreenState extends State<ViajeDetalleScreen> {
       Seccion(v.esMio ? 'Solicitudes' : 'Compañeros de viaje'),
       for (final s in v.solicitudes)
         Card(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(14, 12, 10, 12),
-            child: Row(children: [
-              Avatar(s.pasajeroNombre, radio: 22, fotoUrl: s.pasajeroFoto),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(s.pasajeroNombre, style: Theme.of(context).textTheme.titleMedium),
-                  const SizedBox(height: 2),
-                  Row(children: [
-                    Calificacion(s.pasajeroCalificacion, tamano: 12, totalResenas: s.pasajeroTotalResenas),
-                    if (s.pasajeroTelefono != null && s.estado == 'Aceptada') ...[
-                      const SizedBox(width: 10),
-                      Flexible(child: Text(s.pasajeroTelefono!, overflow: TextOverflow.ellipsis)),
-                    ],
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: () => PerfilPublicoScreen.abrir(context, s.idPasajero, nombre: s.pasajeroNombre),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(14, 12, 10, 12),
+              child: Row(children: [
+                Avatar(s.pasajeroNombre, radio: 22, fotoUrl: s.pasajeroFoto),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(s.pasajeroNombre, style: Theme.of(context).textTheme.titleMedium),
+                    const SizedBox(height: 2),
+                    Row(children: [
+                      Calificacion(s.pasajeroCalificacion, tamano: 12, totalResenas: s.pasajeroTotalResenas),
+                      if (s.pasajeroTelefono != null && s.estado == 'Aceptada') ...[
+                        const SizedBox(width: 10),
+                        Flexible(child: Text(s.pasajeroTelefono!, overflow: TextOverflow.ellipsis)),
+                      ],
+                    ]),
                   ]),
-                ]),
-              ),
-              if (puedeResponder && s.estado == 'Pendiente') ...[
-                IconButton.filled(
-                  style: IconButton.styleFrom(
-                    backgroundColor: Theme.of(context).colorScheme.surfaceContainerHigh,
-                    foregroundColor: Theme.of(context).colorScheme.onSurface,
+                ),
+                if (puedeResponder && s.estado == 'Pendiente') ...[
+                  IconButton.filled(
+                    style: IconButton.styleFrom(
+                      backgroundColor: Theme.of(context).colorScheme.surfaceContainerHigh,
+                      foregroundColor: Theme.of(context).colorScheme.onSurface,
+                    ),
+                    tooltip: 'Rechazar',
+                    icon: const Icon(Icons.close_rounded),
+                    onPressed: () => _accion(() => _api.responderSolicitud(s.id, 'Rechazada')),
                   ),
-                  tooltip: 'Rechazar',
-                  icon: const Icon(Icons.close_rounded),
-                  onPressed: () => _accion(() => _api.responderSolicitud(s.id, 'Rechazada')),
-                ),
-                const SizedBox(width: 6),
-                IconButton.filled(
-                  style: IconButton.styleFrom(backgroundColor: Paleta.verde, foregroundColor: Colors.white),
-                  tooltip: 'Aceptar',
-                  icon: const Icon(Icons.check_rounded),
-                  onPressed: v.asientosDisponibles == 0
-                      ? null
-                      : () => _accion(() => _api.responderSolicitud(s.id, 'Aceptada'), exito: 'Pasajero aceptado'),
-                ),
-              ] else
-                EstadoChip(s.estado),
-            ]),
+                  const SizedBox(width: 6),
+                  IconButton.filled(
+                    style: IconButton.styleFrom(backgroundColor: Paleta.verde, foregroundColor: Colors.white),
+                    tooltip: 'Aceptar',
+                    icon: const Icon(Icons.check_rounded),
+                    onPressed: v.asientosDisponibles == 0
+                        ? null
+                        : () => _accion(() => _api.responderSolicitud(s.id, 'Aceptada'), exito: 'Pasajero aceptado'),
+                  ),
+                ] else
+                  EstadoChip(s.estado),
+              ]),
+            ),
           ),
         ),
     ]);

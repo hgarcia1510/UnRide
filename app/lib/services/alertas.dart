@@ -181,9 +181,11 @@ class Alertas {
     await prefs.remove(_kUltimaId);
   }
 
-  /// Android: revisa cada ~15 min aunque la app esté cerrada.
+  /// Revisa notificaciones aunque la app esté cerrada:
+  /// Android cada ~15 min (WorkManager); iPhone cuando iOS lo permita (BGTaskScheduler).
+  /// Para entregas inmediatas con la app cerrada se necesita FCM (ver README).
   static Future<void> activarSegundoPlano() async {
-    if (!_esAndroid) return;
+    if (!_esAndroid && !_esIOS) return;
     try {
       await Workmanager().initialize(revisarEnSegundoPlano);
       await Workmanager().registerPeriodicTask(
@@ -191,7 +193,7 @@ class Alertas {
         _tareaFondo,
         frequency: const Duration(minutes: 15),
         existingWorkPolicy: ExistingPeriodicWorkPolicy.keep,
-        constraints: Constraints(networkType: NetworkType.connected),
+        constraints: _esAndroid ? Constraints(networkType: NetworkType.connected) : null,
       );
     } catch (e) {
       debugPrint('No se pudo programar la revisión en segundo plano: $e');
@@ -199,14 +201,14 @@ class Alertas {
   }
 
   static Future<void> desactivarSegundoPlano() async {
-    if (!_esAndroid) return;
+    if (!_esAndroid && !_esIOS) return;
     try {
       await Workmanager().cancelAll();
     } catch (_) {}
   }
 }
 
-/// Punto de entrada del proceso en segundo plano (Android WorkManager).
+/// Punto de entrada del proceso en segundo plano (Android WorkManager / iOS BGTaskScheduler).
 @pragma('vm:entry-point')
 void revisarEnSegundoPlano() {
   Workmanager().executeTask((tarea, datos) async {

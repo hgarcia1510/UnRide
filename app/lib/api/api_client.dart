@@ -76,6 +76,15 @@ class ApiClient {
     await _send('POST', '/auth/reenviar-verificacion', {'correo': correo});
   }
 
+  /// Envía un código para restablecer la contraseña (responde igual exista o no la cuenta).
+  Future<void> recuperarPassword(String correo) async {
+    await _send('POST', '/auth/recuperar-password', {'correo': correo});
+  }
+
+  Future<void> restablecerPassword(String correo, String codigo, String password) async {
+    await _send('POST', '/auth/restablecer-password', {'correo': correo, 'codigo': codigo, 'password': password});
+  }
+
   Future<List<String>> dominiosInstitucionales() async {
     final data = await _send('GET', '/config');
     return List<String>.from(data['dominios_institucionales'] as List);
@@ -103,7 +112,7 @@ class ApiClient {
     }
   }
 
-  Future<Map<String, dynamic>> perfilPublico(int id) async => await _send('GET', '/usuarios/$id');
+  Future<PerfilPublico> perfilPublico(int id) async => PerfilPublico.fromJson(await _send('GET', '/usuarios/$id'));
 
   // ---------- Vehículos ----------
   Future<List<Vehiculo>> misVehiculos() async =>

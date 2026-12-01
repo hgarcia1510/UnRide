@@ -30,9 +30,16 @@ echo "    003 ubicación del chofer: lista"
 
 if [ "$(mysql -N -e "SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA='uniraite' AND TABLE_NAME='Usuarios' AND COLUMN_NAME='email_verificado'")" = "0" ]; then
   mysql uniraite < "$DESTINO/database/migracion_004_verificacion_email.sql"
-  echo "    004 verificaciÃ³n de correo: aplicada"
+  echo "    004 verificación de correo: aplicada"
 else
-  echo "    004 verificaciÃ³n de correo: ya estaba"
+  echo "    004 verificación de correo: ya estaba"
+fi
+mysql uniraite < "$DESTINO/database/migracion_005_recuperar_password.sql"
+echo "    005 recuperación de contraseña: lista"
+
+if ! grep -qE '^SMTP_HOST=.+' "$DESTINO/backend/.env"; then
+  echo "    *** AVISO: SMTP_HOST está vacío en $DESTINO/backend/.env: el registro y la"
+  echo "    *** recuperación de contraseña responderán 503 hasta que configures el correo."
 fi
 
 echo "==> Reiniciando API"

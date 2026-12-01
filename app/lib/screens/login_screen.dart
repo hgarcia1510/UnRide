@@ -7,6 +7,7 @@ import '../config.dart';
 import '../state/auth_state.dart';
 import '../widgets/comunes.dart';
 import '../widgets/logo.dart';
+import 'recuperar_password_screen.dart';
 import 'registro_screen.dart';
 import 'verificar_correo_screen.dart';
 
@@ -71,6 +72,14 @@ class _LoginScreenState extends State<LoginScreen> {
     } finally {
       if (mounted) setState(() => _enviando = false);
     }
+  }
+
+  Future<void> _olvideContrasena() async {
+    final cambiada = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute(builder: (_) => RecuperarPasswordScreen(correoInicial: _correo.text.trim())),
+    );
+    if (cambiada == true && mounted) _password.clear();
   }
 
   /// Si el link público del servidor cambió, se pega aquí el nuevo (sin reinstalar la app).
@@ -209,6 +218,10 @@ class _LoginScreenState extends State<LoginScreen> {
                                     ]),
                             ),
                             const SizedBox(height: 4),
+                            TextButton(
+                              onPressed: _enviando ? null : _olvideContrasena,
+                              child: const Text('¿Olvidaste tu contraseña?'),
+                            ),
                             TextButton(
                               onPressed: _enviando ? null : _reenviarVerificacion,
                               child: const Text('¿Necesitas verificar tu correo?'),

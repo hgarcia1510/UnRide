@@ -4,6 +4,17 @@
 <dict>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>UniRaite comparte tu ubicación con tus pasajeros mientras el viaje está en curso.</string>
+	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
+	<string>UniRaite sigue compartiendo tu ubicación con tus pasajeros si bloqueas el teléfono durante un viaje en curso.</string>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>location</string>
+		<string>fetch</string>
+	</array>
+	<key>BGTaskSchedulerPermittedIdentifiers</key>
+	<array>
+		<string>uniraite_revisar_notificaciones</string>
+	</array>
 	<key>NSCameraUsageDescription</key>
 	<string>UniRaite usa la cámara para tu foto de perfil.</string>
 	<key>NSPhotoLibraryUsageDescription</key>

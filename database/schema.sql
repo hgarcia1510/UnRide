@@ -45,6 +45,17 @@ CREATE TABLE Verificaciones_Email (
         REFERENCES Usuarios(id_usuario) ON DELETE CASCADE
 ) ENGINE=InnoDB;
 
+-- Códigos temporales para restablecer la contraseña. Se guarda únicamente el hash.
+CREATE TABLE Recuperaciones_Password (
+    id_usuario   INT PRIMARY KEY,
+    codigo_hash  CHAR(64) NOT NULL,
+    expira       DATETIME NOT NULL,
+    enviado_en   DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    intentos     TINYINT UNSIGNED NOT NULL DEFAULT 0,
+    CONSTRAINT fk_recuperaciones_usuario FOREIGN KEY (id_usuario)
+        REFERENCES Usuarios(id_usuario) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
 -- ---------------------------------------------------------------------
 -- Vehiculos: autos de los usuarios que operan como choferes.
 -- ---------------------------------------------------------------------

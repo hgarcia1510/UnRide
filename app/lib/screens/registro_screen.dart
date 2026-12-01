@@ -49,13 +49,28 @@ class _RegistroScreenState extends State<RegistroScreen> {
     setState(() => _enviando = true);
     final auth = context.read<AuthState>();
     try {
-      await auth.registro(
+      final r = await auth.registro(
         nombre: _nombre.text.trim(),
         correo: _correo.text.trim(),
         password: _password.text,
         telefono: _telefono.text.trim().isEmpty ? null : _telefono.text.trim(),
       );
       if (!mounted) return;
+      if (!r.verificar) {
+        if (r.pendiente != null) {
+          await showDialog<void>(
+            context: context,
+            builder: (c) => AlertDialog(
+              icon: const Icon(Icons.hourglass_top_rounded),
+              title: const Text('Cuenta creada'),
+              content: Text(r.pendiente!),
+              actions: [FilledButton(onPressed: () => Navigator.pop(c), child: const Text('Entendido'))],
+            ),
+          );
+        }
+        if (mounted) Navigator.pop(context);
+        return;
+      }
       final resultado = await Navigator.push<bool>(
         context,
         MaterialPageRoute(builder: (_) => VerificarCorreoScreen(correo: _correo.text.trim())),
